@@ -1143,7 +1143,7 @@ export interface components {
         };
         /**
          * SnipeResultData
-         * @description Data model for run_snipe endpoint.
+         * @description Data model for run_snipe and run_discovery_snipe endpoints.
          */
         SnipeResultData: {
             /**
@@ -1222,7 +1222,7 @@ export interface components {
              * Paymentmethods
              * @default null
              */
-            paymentMethods: components["schemas"]["ResyPaymentMethod"][] | null;
+            paymentMethods: components["schemas"]["PaymentMethod"][] | null;
             /**
              * Paymentmethodid
              * @default null
@@ -1255,14 +1255,52 @@ export interface components {
             userId: number | null;
         };
         /**
-         * ResyPaymentMethod
-         * @description Payment method details.
+         * PaymentMethod
+         * @description Payment method from Resy /4/auth/password response.
          */
-        ResyPaymentMethod: {
+        PaymentMethod: {
             /** Id */
             id: number;
-            /** Type */
-            type: string;
+            /**
+             * Type
+             * @default null
+             */
+            type: string | null;
+            /**
+             * Display
+             * @default null
+             */
+            display: string | null;
+            /**
+             * Exp Month
+             * @default null
+             */
+            exp_month: number | null;
+            /**
+             * Exp Year
+             * @default null
+             */
+            exp_year: number | null;
+            /**
+             * Is Default
+             * @default null
+             */
+            is_default: boolean | null;
+            /**
+             * Provider Id
+             * @default null
+             */
+            provider_id: number | null;
+            /**
+             * Provider Name
+             * @default null
+             */
+            provider_name: string | null;
+            /**
+             * Issuing Bank
+             * @default null
+             */
+            issuing_bank: string | null;
         };
         /**
          * PaymentMethodUpdateData
