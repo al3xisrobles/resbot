@@ -91,6 +91,15 @@ else:
     CLOUD_FUNCTIONS_BASE = "https://us-central1-resybot-bd2db.cloudfunctions.net"
 
 
+class ResyNotConnectedError(ValueError):
+    """The user has no Resy credentials stored. A user state, not a server error."""
+
+
+def has_resy_credentials(user_id: str) -> bool:
+    """Return True if the user has connected their Resy account."""
+    return firestore.client().collection('resyCredentials').document(user_id).get().exists
+
+
 def load_credentials(userId=None):
     """
     Load Resy credentials from Firestore or environment variables
@@ -114,7 +123,7 @@ def load_credentials(userId=None):
 
             if not doc.exists:
                 logger.warning("✗ No Resy credentials found in Firestore for user %s", userId)
-                raise ValueError(f"User {userId} has not connected their Resy account")
+                raise ResyNotConnectedError(f"User {userId} has not connected their Resy account")
 
             # Get the Firestore data (uses camelCase)
             data = doc.to_dict()
@@ -138,6 +147,9 @@ def load_credentials(userId=None):
             logger.info("✓ Loaded Resy credentials from Firestore for user %s", userId)
             return credentials
 
+        except ResyNotConnectedError:
+            # Expected user state: already logged as a warning above, don't report it as an error
+            raise
         except Exception as e:
             logger.error("✗ Error loading credentials from Firestore: %s", e)
             raise

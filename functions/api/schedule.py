@@ -14,6 +14,7 @@ from firebase_functions.options import CorsOptions
 from firebase_admin import firestore
 
 from .sentry_utils import with_sentry_trace
+from .utils import has_resy_credentials
 from .constants import (
     DISCOVERY_WINDOW_BEFORE_MINUTES,
     DISCOVERY_WINDOW_AFTER_MINUTES,
@@ -387,6 +388,12 @@ def create_snipe(req: Request):
         
         # Log the raw request data for debugging
         logger.info(f"[create_snipe] Received request data: {json.dumps(data, default=str)}")
+
+        # Snipes and watches book with the user's Resy account, so refuse to schedule without one
+        user_id = data.get("userId")
+        if not user_id or not has_resy_credentials(user_id):
+            logger.info("[create_snipe] Rejected: user %s has not connected Resy", user_id)
+            return error_response("Connect your Resy account before scheduling a reservation.", 400)
 
         if data.get("watchMode"):
             return _create_watch(data)
