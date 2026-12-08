@@ -13,9 +13,9 @@ from google.genai import types
 
 from .cities import get_city_config
 from .response_schemas import GeminiSearchData, error_response, success_response
-from .resy_client.api_access import build_resy_client
 from .resy_client.models import CalendarRequestParams
 from .sentry_utils import with_sentry_trace
+from .resy_block import build_user_facing_resy_client
 from .constants import GEMINI_MODEL
 from .utils import load_credentials, gemini_client
 
@@ -63,7 +63,7 @@ def gemini_search(req: Request):
         if venue_id:
             try:
                 credentials = load_credentials(user_id)
-                client = build_resy_client(credentials)
+                client = build_user_facing_resy_client(credentials)
             except Exception as e:
                 logger.warning("Failed to load credentials: %s", e)
                 client = None

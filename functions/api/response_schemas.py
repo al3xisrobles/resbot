@@ -6,7 +6,14 @@ from typing import Any, Dict, Generic, Optional, TypeVar
 
 from pydantic import BaseModel, Field, model_validator
 
+import logging
+
+import requests
+
+from .resy_client.errors import RateLimitError, ResyApiError, ResyAuthError
 from .resy_client.models import PaymentMethod
+
+logger = logging.getLogger(__name__)
 
 
 # Generic type variable for data payload
@@ -410,3 +417,51 @@ def session_expired_response() -> tuple[Dict[str, Any], int]:
         419,
         code=RESY_SESSION_EXPIRED_CODE,
     )
+
+
+# Returned when Resy itself is failing (its 5xx, timeouts, unreachable). Resy's outage is
+# not our server error, so this is a 503 with a friendly message instead of a 500.
+RESY_UNAVAILABLE_CODE = "RESY_UNAVAILABLE"
+RESY_RATE_LIMITED_CODE = "RESY_RATE_LIMITED"
+RESY_NOT_FOUND_CODE = "RESY_NOT_FOUND"
+
+
+def resy_error_response(error: Exception, context: str) -> tuple[Dict[str, Any], int]:
+    """
+    Map any failure from a call to Resy onto a clean, typed response. Never returns 500.
+
+    Use this in every endpoint's handler for Resy calls (ResyApiError and requests
+    exceptions), so Resy outages surface as "Resy is unavailable", not our own crash.
+
+    Args:
+        error: The exception raised by the Resy client or by requests
+        context: Short description of the call for logs, e.g. "fetching calendar"
+    """
+    if isinstance(error, ResyAuthError):
+        logger.info("Resy session expired %s", context)
+        return session_expired_response()
+
+    if isinstance(error, RateLimitError):
+        logger.warning("Resy rate limited %s", context)
+        return error_response(
+            "Resy is getting too many requests right now. Please try again in a minute.",
+            429,
+            code=RESY_RATE_LIMITED_CODE,
+        )
+
+    status = error.status_code if isinstance(error, ResyApiError) else None
+    if status == 404:
+        logger.info("Resy returned 404 %s", context)
+        return error_response("Resy couldn't find that.", 404, code=RESY_NOT_FOUND_CODE)
+
+    body = getattr(error, "response_body", None) or ""
+    logger.warning("Resy unavailable %s: status=%s %s %s", context, status, error, body[:200])
+    return error_response(
+        "Resy is having trouble right now. Please try again in a moment.",
+        503,
+        code=RESY_UNAVAILABLE_CODE,
+    )
+
+
+# Exceptions that mean "the call to Resy failed", for use in except clauses
+RESY_CALL_ERRORS = (ResyApiError, requests.exceptions.RequestException)

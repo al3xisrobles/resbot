@@ -46,7 +46,7 @@ class TestSearchEndpoint:
             return response, status_code
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.build_search_payload')
     def test_search_basic(self, _mock_build_payload, mock_fetch, mock_build_client, mock_credentials):
@@ -92,7 +92,7 @@ class TestSearchEndpoint:
         assert 'pagination' in response
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.build_search_payload')
     def test_search_with_cuisines(self, _mock_build_payload, mock_fetch, mock_build_client, mock_credentials):
@@ -140,7 +140,7 @@ class TestSearchEndpoint:
         assert len(response['data']) == 3
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.build_search_payload')
     def test_search_with_price_ranges(
@@ -187,7 +187,7 @@ class TestSearchEndpoint:
         assert len(response['data']) == 2
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     def test_search_no_filters_error(self, mock_build_client, mock_credentials):
         """Search without any filters should return error."""
         mock_credentials.return_value = {'api_key': 'test', 'token': 'test'}
@@ -204,7 +204,7 @@ class TestSearchEndpoint:
         assert 'error' in response
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.build_search_payload')
     def test_search_pagination(self, _mock_build_payload, mock_fetch, mock_build_client, mock_credentials):
@@ -280,7 +280,7 @@ class TestSearchMapEndpoint:
             return response, status_code
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.get_search_cache_key')
     @patch('api.search.get_cached_search_results')
@@ -314,7 +314,7 @@ class TestSearchMapEndpoint:
         assert 'pagination' in response
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.get_search_cache_key')
     @patch('api.search.get_cached_search_results')
@@ -375,7 +375,7 @@ class TestSearchMapEndpoint:
         mock_fetch.assert_not_called()
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.get_search_cache_key')
     @patch('api.search.get_cached_search_results')
@@ -418,7 +418,7 @@ class TestSearchMapEndpoint:
         assert call_args[1]['fetch_availability'] is True
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.get_search_cache_key')
     @patch('api.search.get_cached_search_results')
@@ -461,7 +461,7 @@ class TestSearchMapEndpoint:
         assert call_args[1]['fetch_availability'] is True
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.get_search_cache_key')
     @patch('api.search.get_cached_search_results')
@@ -505,7 +505,7 @@ class TestSearchMapEndpoint:
         assert response['pagination']['foundSoFar'] == 20
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     @patch('api.search.fetch_until_enough_results')
     @patch('api.search.get_search_cache_key')
     @patch('api.search.get_cached_search_results')
@@ -539,7 +539,7 @@ class TestSearchMapEndpoint:
         assert mock_progress.call_count > 0
 
     @patch('api.search.load_credentials')
-    @patch('api.search.build_resy_client')
+    @patch('api.search.build_user_facing_resy_client')
     def test_search_map_error_handling(self, mock_build_client, mock_credentials):
         """Map search should handle errors gracefully."""
         mock_credentials.return_value = {'api_key': 'test', 'token': 'test'}

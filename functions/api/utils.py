@@ -15,11 +15,12 @@ import sentry_sdk
 from firebase_admin import firestore
 from google import genai
 
-from .resy_client.api_access import build_resy_client
 from .resy_client.errors import RateLimitError, ResyTransientError
 from .resy_client.models import CalendarRequestParams, FindRequestBody, ResyConfig
 
 # Setup logging
+from .resy_block import build_user_facing_resy_client
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -464,7 +465,7 @@ def get_venue_availability(venue_id, day, party_size, config):
     try:
         if isinstance(config, dict):
             config = ResyConfig(**config)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         target_date = datetime.strptime(day, '%Y-%m-%d').date()
         calendar_params = CalendarRequestParams(
@@ -731,7 +732,7 @@ def get_venue_availability_fast(venue_id, day, party_size, config):
     try:
         if isinstance(config, dict):
             config = ResyConfig(**config)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
         target_date = datetime.strptime(day, '%Y-%m-%d').date()
         calendar_params = CalendarRequestParams(
             venue_id=str(venue_id),

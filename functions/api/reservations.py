@@ -19,11 +19,12 @@ from .response_schemas import (
     session_expired_response,
     success_response,
 )
-from .resy_client.api_access import build_resy_client
-from .resy_client.errors import ResyApiError, ResyAuthError
+from .resy_client.errors import ResyAuthError
 from .resy_client.manager import ResyManager
 from .resy_client.models import CalendarRequestParams, ResyConfig, TimedReservationRequest
 from .sentry_utils import with_sentry_trace
+from .resy_block import build_user_facing_resy_client
+from .response_schemas import RESY_CALL_ERRORS, resy_error_response
 from .utils import load_credentials, get_venue_availability
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ def calendar(req: Request):
 
         # Load credentials and use centralized Resy client
         config = load_credentials(user_id)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         # Get party size from query params (default to 2)
         party_size = req.args.get('partySize', '2')
@@ -95,15 +96,8 @@ def calendar(req: Request):
     except ResyAuthError:
         logger.info("Resy session expired fetching calendar for user %s", user_id)
         return session_expired_response()
-    except ResyApiError as e:
-        logger.error(
-            "Resy API error fetching calendar: %s %s %s",
-            e.status_code,
-            e.endpoint,
-            e.response_body[:200] if e.response_body else "",
-        )
-        resp, code = error_response(str(e), 500)
-        return resp, code
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "fetching calendar")
     except Exception as e:
         logger.error("Error fetching calendar: %s", e)
         resp, code = error_response(str(e), 500)
@@ -179,6 +173,8 @@ def reservation(req: Request):
     except ResyAuthError:
         logger.info("Resy session expired making reservation for user %s", user_id)
         return session_expired_response()
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "making reservation")
     except Exception as e:
         logger.error("Error making reservation: %s", e)
         resp, code = error_response(str(e), 500)
@@ -238,6 +234,8 @@ def slots(req: Request):
     except ResyAuthError:
         logger.info("Resy session expired fetching slots for user %s", user_id)
         return session_expired_response()
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "fetching slots")
     except Exception as e:
         error_details = {
             'error_type': type(e).__name__,

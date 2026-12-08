@@ -11,9 +11,10 @@ from firebase_functions.options import CorsOptions, MemoryOption
 
 from .cities import get_city_config
 from .response_schemas import TrendingRestaurantItem, TrendingRestaurantLocation, error_response, success_response
-from .resy_client.api_access import build_resy_client
 from .resy_client.errors import ResyApiError
 from .sentry_utils import with_sentry_trace
+from .resy_block import build_user_facing_resy_client
+from .response_schemas import RESY_CALL_ERRORS, resy_error_response
 from .utils import load_credentials
 
 logger = logging.getLogger(__name__)
@@ -74,7 +75,7 @@ def climbing(req: Request):
 
         # Load credentials and build Resy client
         config = load_credentials(user_id)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         # Get city configuration and URL slug
         city_config = get_city_config(city_id)
@@ -84,9 +85,7 @@ def climbing(req: Request):
         try:
             data = client.get_city_list(url_slug, 'climbing', int(limit))
         except ResyApiError as e:
-            logger.error("Resy API error fetching climbing list: %s %s", e.status_code, e.endpoint)
-            resp, code = error_response(str(e), 500)
-            return resp, code
+            return resy_error_response(e, "fetching climbing list")
 
         venues = data.results.venues if data.results else []
         logger.info("Resy API returned %s venues", len(venues))
@@ -168,6 +167,8 @@ def climbing(req: Request):
 
         return success_response(restaurants)
 
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "fetching climbing list")
     except Exception as e:
         logger.error("Error fetching climbing restaurants: %s", e)
         resp, code = error_response(str(e), 500)
@@ -192,7 +193,7 @@ def top_rated(req: Request):
 
         # Load credentials and build Resy client
         config = load_credentials(user_id)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         # Get city configuration and URL slug
         city_config = get_city_config(city_id)
@@ -202,9 +203,7 @@ def top_rated(req: Request):
         try:
             data = client.get_city_list(url_slug, 'top-rated', int(limit))
         except ResyApiError as e:
-            logger.error("Resy API error fetching top-rated list: %s %s", e.status_code, e.endpoint)
-            resp, code = error_response(str(e), 500)
-            return resp, code
+            return resy_error_response(e, "fetching top-rated list")
 
         venues = data.results.venues if data.results else []
         logger.info("Resy API returned %s venues", len(venues))
@@ -286,6 +285,8 @@ def top_rated(req: Request):
 
         return success_response(restaurants)
 
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "fetching top-rated list")
     except Exception as e:
         logger.error("Error fetching top-rated restaurants: %s", e)
         resp, code = error_response(str(e), 500)

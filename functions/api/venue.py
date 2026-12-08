@@ -21,10 +21,11 @@ from .response_schemas import (
     session_expired_response,
     success_response,
 )
-from .resy_client.api_access import build_resy_client
 from .resy_client.errors import ResyApiError, ResyAuthError
 from .resy_client.models import CalendarRequestParams, FindRequestBody
 from .sentry_utils import with_sentry_trace
+from .resy_block import build_user_facing_resy_client
+from .response_schemas import RESY_CALL_ERRORS, resy_error_response
 from .utils import GOOGLE_MAPS_API_KEY, _get_firestore_client, load_credentials
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ def venue(req: Request):
 
         # Load credentials and fetch venue via resy_client
         config = load_credentials(user_id)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
         venue_data = client.get_venue(venue_id)
 
         venue_name = venue_data.name
@@ -88,16 +89,8 @@ def venue(req: Request):
     except ResyAuthError:
         logger.info("Resy session expired fetching venue for user %s", user_id)
         return session_expired_response()
-    except ResyApiError as e:
-        logger.error(
-            "Resy API error fetching venue: %s %s",
-            e.status_code,
-            e.response_body[:200] if e.response_body else "",
-        )
-        return {
-            'success': False,
-            'error': str(e)
-        }, 500
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "fetching venue")
     except Exception as e:
         logger.error("Error fetching venue: %s", e)
         return {
@@ -131,22 +124,14 @@ def venue_links(req: Request):
         # First get venue details via resy_client
         logger.info("[VENUE-LINKS] Fetching venue details from Resy API...")
         credentials = load_credentials(user_id)
-        client = build_resy_client(credentials)
+        client = build_user_facing_resy_client(credentials)
         try:
             venue_data = client.get_venue(venue_id)
         except ResyAuthError:
             logger.info("[VENUE-LINKS] Resy session expired for user %s", user_id)
             return session_expired_response()
         except ResyApiError as e:
-            logger.error(
-                "[VENUE-LINKS] Failed to fetch venue details. Status: %s %s",
-                e.status_code,
-                e.response_body[:200] if e.response_body else "",
-            )
-            return {
-                'success': False,
-                'error': 'Failed to fetch venue details'
-            }, 500
+            return resy_error_response(e, "fetching venue for links")
 
         restaurant_name = venue_data.name or ''
         location = venue_data.location
@@ -292,6 +277,8 @@ def venue_links(req: Request):
         )
         return success_response(venue_links_data)
 
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "fetching venue links")
     except Exception as e:
         logger.error("[VENUE-LINKS] ✗ Error getting venue links: %s", e)
         return {
@@ -345,7 +332,7 @@ def check_venue_payment_requirement(req: Request):
                 )
 
         config = load_credentials(user_id)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         # If no date provided, find the first available date from calendar
         if not date_str:
@@ -472,6 +459,8 @@ def check_venue_payment_requirement(req: Request):
     except ResyAuthError:
         logger.info("Resy session expired checking payment requirement for user %s", user_id)
         return session_expired_response()
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "checking payment requirement")
     except Exception as e:
         logger.error("Error checking venue payment requirement: %s", e)
         resp, code = error_response(str(e), 500)
