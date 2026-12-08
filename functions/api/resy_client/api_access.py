@@ -1,5 +1,7 @@
 import logging
-from typing import Dict, List, Optional
+import threading
+import time
+from typing import Any, Dict, List, Optional
 
 from pydantic import ValidationError
 
@@ -27,6 +29,20 @@ from .models import (
 )
 
 logger = logging.getLogger(__name__)
+
+# Short per-instance cache for /4/venue/calendar. Calendar status (open / sold out / closed
+# per day) is the same for every user and changes slowly, and repeat calls for the same venue
+# are what trips Resy's bot protection. Keyed by the exact request params.
+CALENDAR_CACHE_TTL_SECONDS = 180
+CALENDAR_CACHE_MAX_ENTRIES = 500
+_calendar_cache: dict[tuple, tuple[float, Any]] = {}
+_calendar_cache_lock = threading.Lock()
+
+
+def clear_calendar_cache() -> None:
+    """Empty the calendar cache (for tests)."""
+    with _calendar_cache_lock:
+        _calendar_cache.clear()
 logger.setLevel("INFO")
 
 
@@ -182,12 +198,26 @@ class ResyApiAccess:
     def get_calendar(self, params: CalendarRequestParams) -> CalendarResponseBody:
         """GET /4/venue/calendar. Returns scheduled dates with inventory/reservation status."""
         endpoint = ResyEndpoints.CALENDAR.value
+        request_params = params.model_dump()
+        key = tuple(sorted((k, str(v)) for k, v in request_params.items()))
+        now = time.monotonic()
+        with _calendar_cache_lock:
+            cached = _calendar_cache.get(key)
+        if cached and now - cached[0] < CALENDAR_CACHE_TTL_SECONDS:
+            logger.info("Calendar cache hit %s", request_params)
+            return cached[1].model_copy(deep=True)
+
         resp = self.client.get(
             endpoint,
-            params=params.model_dump(),
+            params=request_params,
             timeout=REQUEST_TIMEOUT,
         )
-        return _parse_json_or_raise(resp, CalendarResponseBody, endpoint)
+        parsed = _parse_json_or_raise(resp, CalendarResponseBody, endpoint)
+        with _calendar_cache_lock:
+            if len(_calendar_cache) >= CALENDAR_CACHE_MAX_ENTRIES:
+                _calendar_cache.clear()
+            _calendar_cache[key] = (now, parsed)
+        return parsed.model_copy(deep=True)
 
     def get_venue(self, venue_id: str) -> VenueResponseBody:
         """GET /3/venue. Returns venue details (name, location, images, etc.)."""
@@ -215,8 +245,14 @@ class ResyApiAccess:
         return _parse_json_or_raise(resp, CityListResponseBody, path)
 
 
-def build_resy_client(config: dict | ResyConfig) -> ResyApiAccess:
-    """One-liner to build a ready-to-use API client from credentials dict or ResyConfig."""
+def build_resy_client(config: dict | ResyConfig, block_switch: Any = None) -> ResyApiAccess:
+    """One-liner to build a ready-to-use API client from credentials dict or ResyConfig.
+
+    block_switch: optional shared Resy-block switch (see ResyHttpClient). User-facing
+    endpoints pass one; snipes and the watch poller leave it out so they always try.
+    """
     if isinstance(config, dict):
         config = ResyConfig(**config)
-    return ResyApiAccess.build(config)
+    access = ResyApiAccess.build(config)
+    access.client.block_switch = block_switch
+    return access

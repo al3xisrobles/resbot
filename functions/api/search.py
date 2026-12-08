@@ -20,10 +20,11 @@ from .response_schemas import (
     session_expired_response,
     success_response,
 )
-from .resy_client.api_access import build_resy_client
 from .resy_client.errors import ResyAuthError
 from .resy_client.models import VenueSearchRequestBody
 from .sentry_utils import with_sentry_trace
+from .resy_block import build_user_facing_resy_client
+from .response_schemas import RESY_CALL_ERRORS, resy_error_response
 from .utils import (
     load_credentials,
     parse_search_filters,
@@ -82,7 +83,7 @@ def search(req: Request):
 
         # Load credentials and build Resy client
         config = load_credentials(user_id)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         # Get city configuration (default to NYC if not provided)
         city_id = req.args.get('city', 'nyc')
@@ -157,6 +158,8 @@ def search(req: Request):
     except ResyAuthError:
         logger.info("Resy session expired during search for user %s", user_id)
         return session_expired_response()
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "searching")
     except Exception as e:
         logger.exception("Error searching venues")
         resp, code = error_response(str(e), 500)
@@ -226,7 +229,7 @@ def search_map(req: Request):
 
         # Load credentials and build Resy client
         config = load_credentials(user_id)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         # Build geo config for bounding box
         geo_config = {
@@ -463,6 +466,8 @@ def search_map(req: Request):
                 "durationMs": duration_ms,
             })
         return session_expired_response()
+    except RESY_CALL_ERRORS as e:
+        return resy_error_response(e, "searching map")
     except Exception as e:
         logger.error("Error searching venues by map: %s", e)
         # Mark job as error

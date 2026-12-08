@@ -15,11 +15,12 @@ import sentry_sdk
 from firebase_admin import firestore
 from google import genai
 
-from .resy_client.api_access import build_resy_client
 from .resy_client.errors import RateLimitError, ResyTransientError
 from .resy_client.models import CalendarRequestParams, FindRequestBody, ResyConfig
 
 # Setup logging
+from .resy_block import build_user_facing_resy_client
+
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
 
@@ -90,6 +91,15 @@ else:
     CLOUD_FUNCTIONS_BASE = "https://us-central1-resybot-bd2db.cloudfunctions.net"
 
 
+class ResyNotConnectedError(ValueError):
+    """The user has no Resy credentials stored. A user state, not a server error."""
+
+
+def has_resy_credentials(user_id: str) -> bool:
+    """Return True if the user has connected their Resy account."""
+    return firestore.client().collection('resyCredentials').document(user_id).get().exists
+
+
 def load_credentials(userId=None):
     """
     Load Resy credentials from Firestore or environment variables
@@ -113,7 +123,7 @@ def load_credentials(userId=None):
 
             if not doc.exists:
                 logger.warning("✗ No Resy credentials found in Firestore for user %s", userId)
-                raise ValueError(f"User {userId} has not connected their Resy account")
+                raise ResyNotConnectedError(f"User {userId} has not connected their Resy account")
 
             # Get the Firestore data (uses camelCase)
             data = doc.to_dict()
@@ -137,6 +147,9 @@ def load_credentials(userId=None):
             logger.info("✓ Loaded Resy credentials from Firestore for user %s", userId)
             return credentials
 
+        except ResyNotConnectedError:
+            # Expected user state: already logged as a warning above, don't report it as an error
+            raise
         except Exception as e:
             logger.error("✗ Error loading credentials from Firestore: %s", e)
             raise
@@ -464,7 +477,7 @@ def get_venue_availability(venue_id, day, party_size, config):
     try:
         if isinstance(config, dict):
             config = ResyConfig(**config)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
 
         target_date = datetime.strptime(day, '%Y-%m-%d').date()
         calendar_params = CalendarRequestParams(
@@ -731,7 +744,7 @@ def get_venue_availability_fast(venue_id, day, party_size, config):
     try:
         if isinstance(config, dict):
             config = ResyConfig(**config)
-        client = build_resy_client(config)
+        client = build_user_facing_resy_client(config)
         target_date = datetime.strptime(day, '%Y-%m-%d').date()
         calendar_params = CalendarRequestParams(
             venue_id=str(venue_id),

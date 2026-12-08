@@ -16,6 +16,7 @@ from .errors import (
     RateLimitError,
     ResyApiError,
     ResyAuthError,
+    ResyBlockedError,
     ResyInvalidCredentialsError,
     ResySessionExpiredError,
     ResyTransientError,
@@ -29,6 +30,9 @@ REQUEST_TIMEOUT = (5, 10)
 
 # Redact keys that may appear in logged params/body
 REDACT_KEYS = frozenset({"password", "email", "token", "book_token", "struct_payment_method"})
+
+# Response headers logged on a Resy 5xx, to tell bot protection (Imperva) apart from Resy failing
+DIAGNOSTIC_HEADERS = ("server", "content-type", "x-cdn", "x-iinfo", "retry-after")
 
 # Max chars of response body to log on error
 ERROR_BODY_TRUNCATE = 500
@@ -98,8 +102,12 @@ class ResyHttpClient:
     """
 
     def __init__(self, session: Session, max_retry_delay: float | None = None,
-                 max_attempts: int = MAX_RETRY_ATTEMPTS):
+                 max_attempts: int = MAX_RETRY_ATTEMPTS, block_switch: Any = None):
         self.session = session
+        # Optional shared switch (is_blocked() / record_block()). When set, requests are
+        # skipped while a Resy block is active, and a block seen here turns the switch on.
+        # User-facing endpoints set it; snipes and the watch poller don't, so they always try.
+        self.block_switch = block_switch
         # Attempts per request, including the first. Snipes keep the default; the watch
         # poller uses 1, because retrying into a bot block only extends the block.
         self.max_attempts = max_attempts
@@ -237,6 +245,14 @@ class ResyHttpClient:
         retried so we never risk a duplicate reservation.
         """
         retryable = endpoint not in NON_RETRYABLE_ENDPOINTS
+        if self.block_switch is not None and self.block_switch.is_blocked():
+            logger.info("Skipping Resy %s %s: block switch is on", method, endpoint)
+            raise ResyBlockedError(
+                "Skipped: Resy is blocking our requests right now",
+                status_code=None,
+                response_body="",
+                endpoint=endpoint,
+            )
         attempt = 0
         while True:
             try:
@@ -249,6 +265,11 @@ class ResyHttpClient:
                     extra_headers=extra_headers,
                     timeout=timeout,
                 )
+            except ResyBlockedError:
+                # Retrying into a bot block only extends it
+                if self.block_switch is not None:
+                    self.block_switch.record_block(endpoint)
+                raise
             except (ResyTransientError, RateLimitError, requests.exceptions.ConnectionError) as exc:
                 attempt += 1
                 if not retryable or attempt >= self.max_attempts:
@@ -391,6 +412,23 @@ class ResyHttpClient:
                 raise ResySessionExpiredError(
                     f"Resy session expired: {body_truncated}",
                     status_code=419,
+                    response_body=body,
+                    endpoint=endpoint,
+                )
+
+            if status >= 500:
+                diagnostics = {h: resp.headers.get(h) for h in DIAGNOSTIC_HEADERS if resp.headers.get(h)}
+                diagnostics["body_length"] = len(body)
+                for key, value in diagnostics.items():
+                    span.set_data(f"resy.response.{key}", value)
+                logger.warning("Resy %s %s %s response details: %s", status, method, endpoint, diagnostics)
+
+            if status in TRANSIENT_STATUS and not body.strip():
+                # Resy's bot protection answers with an empty 5xx (see watch.py, Bot-block backoff)
+                span.set_status("permission_denied")
+                raise ResyBlockedError(
+                    f"Blocked by Resy bot protection ({status}, empty body)",
+                    status_code=status,
                     response_body=body,
                     endpoint=endpoint,
                 )

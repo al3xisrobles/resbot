@@ -18,6 +18,15 @@ class ResyTransientError(ResyApiError):
     """500/502/503/504 -- transient upstream failure, safe to retry."""
 
 
+class ResyBlockedError(ResyTransientError):
+    """A 5xx with an empty body: Resy's bot protection rejecting the caller, not Resy failing.
+
+    Never retried, because retrying into a block only extends it. A subclass of
+    ResyTransientError so existing handlers (the watch poller, the API's 503 response)
+    keep treating it as "Resy unavailable".
+    """
+
+
 class ResyAuthError(ResyApiError):
     """401/403 -- token expired or invalid."""
 

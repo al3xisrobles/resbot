@@ -8,6 +8,8 @@ import datetime as dt
 import logging
 from typing import Optional
 
+import sentry_sdk
+
 from firebase_functions.https_fn import on_request, Request
 from firebase_functions.options import CorsOptions, MemoryOption
 from firebase_admin import firestore
@@ -28,7 +30,7 @@ from .constants import (
     DISCOVERY_OBSERVATIONS_CAP,
     DISCOVERY_RATE_LIMIT_BACKOFF_MULTIPLIER,
 )
-from .utils import load_credentials, gemini_client
+from .utils import load_credentials, gemini_client, ResyNotConnectedError
 from .response_schemas import (
     success_response,
     error_response,
@@ -50,13 +52,16 @@ def get_db():
     return _db
 
 
-def _build_reservation_request_from_dict(data: dict, user_id: str = None) -> tuple[ReservationRequest, ResyManager]:
+def _build_reservation_request_from_dict(
+    data: dict, user_id: str = None, credentials: Optional[dict] = None
+) -> tuple[ReservationRequest, ResyManager]:
     """
     Convert our stored job/reservation data dict into a ReservationRequest
     and a configured ResyManager.
     """
     # Load credentials (from Firestore if userId provided, else from credentials.json)
-    credentials = load_credentials(user_id)
+    if credentials is None:
+        credentials = load_credentials(user_id)
     # Explicitly set retry_on_taken_slot to True for now
     config = ResyConfig(**credentials, retry_on_taken_slot=True)
 
@@ -156,13 +161,16 @@ def _write_drop_time_to_venue(
     )
 
 
-def _make_reservation_for_job(job_data: dict, user_id: str = None, use_parallel: bool = True) -> str:
+def _make_reservation_for_job(
+    job_data: dict, user_id: str = None, use_parallel: bool = True, credentials: Optional[dict] = None
+) -> str:
     """
     Execute the reservation attempt using job_data stored in Firestore.
-    Returns the resy_token (or raises on error).
+    Returns the resy_token (or raises on error). Pass pre-loaded credentials to skip a
+    Firestore read on every attempt.
     """
     logger.info("[snipe] Starting reservation for job %s at %s", job_data.get("jobId"), dt.datetime.now().isoformat())
-    reservation_request, manager = _build_reservation_request_from_dict(job_data, user_id)
+    reservation_request, manager = _build_reservation_request_from_dict(job_data, user_id, credentials)
     if use_parallel:
         logger.info("[snipe] Using parallel booking strategy")
         return manager.make_reservation_parallel_with_retries(reservation_request, n_slots=3)
@@ -201,6 +209,7 @@ def _execute_booking_with_deadline(
     user_id: Optional[str],
     execution_logs: list,
     deadline_seconds: int = 30,
+    credentials: Optional[dict] = None,
 ) -> tuple[bool, Optional[str], Optional[str], bool]:
     """
     Attempt booking within a time deadline, handling rate limits and transient errors.
@@ -215,7 +224,7 @@ def _execute_booking_with_deadline(
 
     while time.time() - start < deadline_seconds:
         try:
-            resy_token = _make_reservation_for_job(job_data, user_id)
+            resy_token = _make_reservation_for_job(job_data, user_id, credentials=credentials)
             success = True
             execution_logs.append({
                 "timestamp": dt.datetime.now().isoformat(),
@@ -223,6 +232,9 @@ def _execute_booking_with_deadline(
                 "message": "Reservation successful",
             })
             break
+        except ResyNotConnectedError:
+            # Permanent for this run: retrying can't help
+            return False, None, RESY_NOT_CONNECTED_MESSAGE, False
         except ResyAuthError:
             last_error = "Resy session expired. Please reconnect your Resy account."
             return False, None, last_error, True
@@ -254,6 +266,34 @@ def _execute_booking_with_deadline(
                 time.sleep(0.5)
 
     return success, resy_token, last_error, False
+
+
+RESY_NOT_CONNECTED_MESSAGE = "Your Resy account isn't connected. Connect it and schedule the snipe again."
+
+
+def _load_credentials_or_fail(job_ref, job_id: str, user_id: Optional[str]):
+    """
+    Load the user's Resy credentials once, before any waiting. Returns (credentials, response):
+    if the user hasn't connected Resy, the job is marked failed and response is set (HTTP 200,
+    so Cloud Scheduler doesn't retry a job that can't succeed); return it immediately.
+    """
+    if user_id:
+        sentry_sdk.set_user({"id": user_id})
+    try:
+        return load_credentials(user_id), None
+    except ResyNotConnectedError:
+        logger.warning("[snipe] User %s has not connected Resy; failing job %s", user_id, job_id)
+        job_ref.update({
+            "status": "failed",
+            "lastUpdate": gc_firestore.SERVER_TIMESTAMP,
+            "errorMessage": RESY_NOT_CONNECTED_MESSAGE,
+            "executionLogs": [{
+                "timestamp": dt.datetime.now().isoformat(),
+                "status": "error",
+                "message": RESY_NOT_CONNECTED_MESSAGE,
+            }],
+        })
+        return None, success_response(SnipeResultData(status="failed", jobId=job_id, resyToken=None))
 
 
 def _finalize_job(
@@ -337,6 +377,9 @@ def run_snipe(req: Request):
         job_id, job_ref, job_data, user_id, target_dt, err = _load_job(req)
         if err is not None:
             return err
+        credentials, not_connected = _load_credentials_or_fail(job_ref, job_id, user_id)
+        if not_connected is not None:
+            return not_connected
 
         now = dt.datetime.now(tz=target_dt.tzinfo)
         # Cloud Scheduler triggers ~1 min early; sleep until 0.1s before target
@@ -347,7 +390,7 @@ def run_snipe(req: Request):
 
         execution_logs = []
         success, resy_token, last_error, auth_expired = _execute_booking_with_deadline(
-            job_data, user_id, execution_logs
+            job_data, user_id, execution_logs, credentials=credentials
         )
         if auth_expired:
             return _handle_auth_expiry(job_ref, last_error, execution_logs)
@@ -386,6 +429,9 @@ def run_discovery_snipe(req: Request):
 
         if not job_data.get("discoveryMode"):
             return error_response("Job is not a discovery-mode job", 400)
+        credentials, not_connected = _load_credentials_or_fail(job_ref, job_id, user_id)
+        if not_connected is not None:
+            return not_connected
 
         tz = target_dt.tzinfo
         now = dt.datetime.now(tz=tz)
@@ -441,7 +487,7 @@ def run_discovery_snipe(req: Request):
                 })
 
                 success, resy_token, last_error, auth_expired = _execute_booking_with_deadline(
-                    job_data, user_id, execution_logs
+                    job_data, user_id, execution_logs, credentials=credentials
                 )
                 if auth_expired:
                     return _handle_auth_expiry(job_ref, last_error, execution_logs)
