@@ -26,17 +26,10 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Loader2, CreditCard, LogOut, RefreshCw } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import type { components } from "@/lib/generated/api.types";
 
 
-interface PaymentMethod {
-    id: number;
-    display?: string;
-    type?: string;
-    exp_month?: number;
-    exp_year?: number;
-    is_default?: boolean;
-    [key: string]: unknown;
-}
+type PaymentMethod = components["schemas"]["PaymentMethod"];
 
 interface ResyAccountTabProps {
     onLoadingChange?: (loading: boolean) => void;
@@ -148,7 +141,7 @@ export function ResyAccountTab({ onLoadingChange }: ResyAccountTabProps = {}) {
         navigate("/connect-resy");
     };
 
-    const formatPaymentMethod = (pm: PaymentMethod) => {
+    const formatPaymentMethod = (pm: Partial<PaymentMethod> & Pick<PaymentMethod, "id">) => {
         // Access all possible fields from the payment method object
         const pmAny = pm as Record<string, unknown>;
 

@@ -1259,7 +1259,7 @@
         "type": "object"
       },
       "SnipeResultData": {
-        "description": "Data model for run_snipe endpoint.",
+        "description": "Data model for run_snipe and run_discovery_snipe endpoints.",
         "properties": {
           "status": {
             "description": "Final status: 'done' or 'failed'",

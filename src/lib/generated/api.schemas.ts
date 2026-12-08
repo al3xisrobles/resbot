@@ -263,15 +263,25 @@ const ApiResponse_OnboardingData = z
     error: z.string().optional(),
   })
   .passthrough();
-const ResyPaymentMethod = z
-  .object({ id: z.number().int(), type: z.string() })
+const PaymentMethod = z
+  .object({
+    id: z.number().int(),
+    type: z.union([z.string(), z.null()]).optional().default(null),
+    display: z.union([z.string(), z.null()]).optional().default(null),
+    exp_month: z.union([z.number(), z.null()]).optional().default(null),
+    exp_year: z.union([z.number(), z.null()]).optional().default(null),
+    is_default: z.union([z.boolean(), z.null()]).optional().default(null),
+    provider_id: z.union([z.number(), z.null()]).optional().default(null),
+    provider_name: z.union([z.string(), z.null()]).optional().default(null),
+    issuing_bank: z.union([z.string(), z.null()]).optional().default(null),
+  })
   .passthrough();
 const AccountStatusData = z
   .object({
     connected: z.boolean(),
     hasPaymentMethod: z.union([z.boolean(), z.null()]).optional().default(null),
     paymentMethods: z
-      .union([z.array(ResyPaymentMethod), z.null()])
+      .union([z.array(PaymentMethod), z.null()])
       .optional()
       .default(null),
     paymentMethodId: z.union([z.number(), z.null()]).optional().default(null),
@@ -343,27 +353,6 @@ const ApiResponse_JobCancelledData = z
     error: z.string().optional(),
   })
   .passthrough();
-const SnipeResultData = z
-  .object({
-    status: z.string(),
-    jobId: z.string(),
-    resyToken: z.union([z.string(), z.null()]).optional().default(null),
-  })
-  .passthrough();
-const ApiResponse_TrendingRestaurantItem = z
-  .object({
-    success: z.boolean(),
-    data: TrendingRestaurantItem.optional(),
-    error: z.string().optional(),
-  })
-  .passthrough();
-const ApiResponse_SnipeResultData = z
-  .object({
-    success: z.boolean(),
-    data: SnipeResultData.optional(),
-    error: z.string().optional(),
-  })
-  .passthrough();
 
 export const schemas = {
   ResyUserData,
@@ -399,7 +388,7 @@ export const schemas = {
   ApiResponse_TrendingRestaurantsData,
   OnboardingData,
   ApiResponse_OnboardingData,
-  ResyPaymentMethod,
+  PaymentMethod,
   AccountStatusData,
   ApiResponse_AccountStatusData,
   PaymentMethodUpdateData,
@@ -414,9 +403,6 @@ export const schemas = {
   ApiResponse_JobUpdatedData,
   JobCancelledData,
   ApiResponse_JobCancelledData,
-  SnipeResultData,
-  ApiResponse_TrendingRestaurantItem,
-  ApiResponse_SnipeResultData,
 };
 
 const endpoints = makeApi([
